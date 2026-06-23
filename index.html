@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>FLIP</title>
+<style>
+  :root {
+    --bg-top: #1a0b2e;
+    --bg-bottom: #0d0518;
+    --player: #00f0ff;
+    --player-glow: #00f0ffaa;
+    --obstacle: #ffb347;
+    --obstacle-glow: #ffb347aa;
+    --milestone: #7f5af0;
+    --text: #f4f1ff;
+    --accent: #7f5af0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg-bottom);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: 'Courier New', monospace;
+    color: var(--text);
+    overflow: hidden;
+    user-select: none;
+  }
+  h1 {
+    font-size: 2.4em;
+    letter-spacing: 0.3em;
+    margin-bottom: 8px;
+    color: var(--player);
+    text-shadow: 0 0 10px var(--player-glow), 0 0 30px var(--player-glow);
+  }
+  #sub {
+    font-size: 0.85em;
+    color: var(--accent);
+    margin-bottom: 16px;
+    letter-spacing: 0.1em;
+  }
+  #wrap {
+    position: relative;
+    width: 480px;
+    height: 360px;
+    border: 2px solid var(--accent);
+    box-shadow: 0 0 25px #7f5af066, inset 0 0 40px #00000088;
+    background: linear-gradient(to bottom, var(--bg-top), var(--bg-bottom));
+    overflow: hidden;
+    border-radius: 6px;
+  }
+  canvas { display: block; }
+  #hud {
+    position: absolute;
+    top: 8px;
+    left: 12px;
+    font-size: 0.95em;
+    color: var(--text);
+    text-shadow: 0 0 8px #000;
+    letter-spacing: 0.05em;
+  }
+  #modeTag {
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    font-size: 0.8em;
+    color: var(--accent);
+    text-shadow: 0 0 8px #000;
+    letter-spacing: 0.1em;
+  }
+  #overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #0d0518cc;
+    backdrop-filter: blur(2px);
+    text-align: center;
+    gap: 10px;
+    padding: 16px;
+  }
+  #overlay h2 {
+    color: var(--obstacle);
+    text-shadow: 0 0 12px var(--obstacle-glow);
+    font-size: 1.6em;
+    letter-spacing: 0.15em;
+  }
+  #overlay p { color: var(--text); font-size: 0.85em; opacity: 0.85; }
+  button {
+    margin-top: 6px;
+    padding: 10px 26px;
+    background: transparent;
+    border: 2px solid var(--player);
+    color: var(--player);
+    font-family: inherit;
+    font-size: 0.9em;
+    letter-spacing: 0.15em;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  button:hover {
+    background: var(--player);
+    color: var(--bg-bottom);
+    box-shadow: 0 0 20px var(--player-glow);
+  }
+  button.secondary {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  button.secondary:hover {
+    background: var(--accent);
+    color: var(--bg-bottom);
+    box-shadow: 0 0 20px #7f5af0aa;
+  }
+  #btnRow { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  #footer {
+    margin-top: 14px;
+    font-size: 0.75em;
+    color: #ffffff66;
+    letter-spacing: 0.08em;
+  }
+  table.lb {
+    border-collapse: collapse;
+    margin-top: 4px;
+    font-size: 0.85em;
+  }
+  table.lb th, table.lb td {
+    padding: 3px 14px;
+    text-align: left;
+  }
+  table.lb th {
+    color: var(--accent);
+    letter-spacing: 0.1em;
+    font-size: 0.8em;
+    border-bottom: 1px solid #7f5af066;
+  }
+  table.lb td { color: var(--text); }
+  .lb-cols { display: flex; gap: 24px; }
+  .lb-empty { opacity: 0.5; font-size: 0.85em; padding: 6px 0; }
+</style>
+</head>
+<body>
+  <h1>F L I P</h1>
+  <div id="sub">inverse la gravité. survis. encore un peu.</div>
+  <div id="wrap">
+    <canvas id="game" width="480" height="360"></canvas>
+    <div id="hud">SCORE <span id="score">0</span> &nbsp;|&nbsp; MEILLEUR <span id="best">0</span></div>
+    <div id="modeTag"></div>
+    <div id="overlay"></div>
+  </div>
+  <div id="footer">ESPACE / CLIC = action &nbsp;&nbsp;•&nbsp;&nbsp; ÉCHAP = menu</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+const scoreEl = document.getElementById('score');
+const bestEl = document.getElementById('best');
+const overlay = document.getElementById('overlay');
+const modeTagEl = document.getElementById('modeTag');
+
+const PLAYER_SIZE = 18;
+const GRAVITY = 0.4;
+const FLAP_IMPULSE = -6.2;
+
+let state = 'menu'; // menu, leaderboard, playing, over
+let mode = 'flip'; // 'flip' ou 'flap'
+let player, gravityDir, vy, obstacles, score, speed, spawnTimer, frame, particles, particleTimer;
+let lastTime = null;
+
+// ---------- Stockage (avec repli mémoire si window.storage indisponible) ----------
+const memoryFallback = {};
+async function storeGet(key) {
+  try {
+    if (window.storage) {
+      const r = await window.storage.get(key, false);
+      return r ? JSON.parse(r.value) : null;
+    }
+  } catch (e) { /* clé absente ou storage indisponible */ }
+  return memoryFallback[key] ?? null;
+}
+async function storeSet(key, value) {
+  try {
+    if (window.storage) {
+      await window.storage.set(key, JSON.stringify(value), false);
+      return;
+    }
+  } catch (e) { /* on retombe sur la mémoire */ }
+  memoryFallback[key] = value;
+}
+
+let bestScores = { flip: 0, flap: 0 };
+
+async function loadBest() {
+  const lb = await storeGet('flip-leaderboard-flip');
+  const lf = await storeGet('flip-leaderboard-flap');
+  bestScores.flip = (lb && lb[0]) || 0;
+  bestScores.flap = (lf && lf[0]) || 0;
+  bestEl.textContent = bestScores[mode];
+}
+
+async function getLeaderboard(m) {
+  const lb = await storeGet('flip-leaderboard-' + m);
+  return lb || [];
+}
+
+async function submitScore(m, s) {
+  const lb = await getLeaderboard(m);
+  lb.push(s);
+  lb.sort((a, b) => b - a);
+  const top5 = lb.slice(0, 5);
+  await storeSet('flip-leaderboard-' + m, top5);
+  return top5;
+}
+
+// ---------- Logique de jeu ----------
+function reset() {
+  player = { x: 70, y: H / 2 - PLAYER_SIZE / 2 };
+  gravityDir = 1; // utilisé uniquement en mode flip
+  vy = 0;
+  obstacles = [];
+  particles = [];
+  particleTimer = 0;
+  score = 0;
+  speed = 2.2;
+  spawnTimer = 0;
+  frame = 0;
+  scoreEl.textContent = 0;
+}
+
+function spawnObstacle() {
+  const effScore = Math.min(score, 15);
+  const diffMult = score >= 15 ? 1.15 : 1;
+  const gapH = (150 - Math.min(effScore * 1.5, 70)) / diffMult;
+  const gapY = 30 + Math.random() * (H - gapH - 60) + 30;
+  const w = 26;
+  const isMilestone = score === 14; // celle qui, une fois franchie, donnera le score 15
+  obstacles.push({ x: W + w, w, gapY, gapH, passed: false, milestone: isMilestone });
+}
+
+const TARGET_FPS = 60;
+
+function update(dt) {
+  const f = dt * TARGET_FPS;
+  frame += f;
+
+  if (mode === 'flip') {
+    vy += GRAVITY * gravityDir * f;
+  } else {
+    vy += GRAVITY * f; // toujours vers le bas, le clic donne une impulsion vers le haut
+  }
+  player.y += vy * f;
+
+  if (player.y < 4) { player.y = 4; vy = 0; }
+  if (player.y > H - PLAYER_SIZE - 4) {
+    if (mode === 'flap') { gameOver(); return; }
+    player.y = H - PLAYER_SIZE - 4; vy = 0;
+  }
+
+  const effScore = Math.min(score, 15);
+  const diffMult = score >= 15 ? 1.15 : 1;
+  speed = (2.2 + effScore * 0.025) * diffMult;
+  spawnTimer -= f;
+  if (spawnTimer <= 0) {
+    spawnObstacle();
+    spawnTimer = Math.max(75 - effScore, 45) / diffMult;
+  }
+
+  for (const o of obstacles) {
+    o.x -= speed * f;
+    if (!o.passed && o.x + o.w < player.x) {
+      o.passed = true;
+      score++;
+      scoreEl.textContent = score;
+    }
+  }
+  obstacles = obstacles.filter(o => o.x + o.w > -10);
+
+  const px1 = player.x, px2 = player.x + PLAYER_SIZE;
+  const py1 = player.y, py2 = player.y + PLAYER_SIZE;
+  for (const o of obstacles) {
+    const ox1 = o.x, ox2 = o.x + o.w;
+    if (px2 > ox1 && px1 < ox2) {
+      const gapTop = o.gapY, gapBottom = o.gapY + o.gapH;
+      if (py1 < gapTop || py2 > gapBottom) {
+        gameOver();
+        return;
+      }
+    }
+  }
+
+  particleTimer += f;
+  if (particleTimer >= 2) {
+    particleTimer = 0;
+    particles.push({ x: player.x + PLAYER_SIZE / 2, y: player.y + PLAYER_SIZE / 2, life: 18 });
+  }
+  particles.forEach(p => p.life -= f);
+  particles = particles.filter(p => p.life > 0);
+}
+
+function drawGrid() {
+  ctx.strokeStyle = 'rgba(255,45,149,0.08)';
+  ctx.lineWidth = 1;
+  const off = (frame * speed) % 24;
+  for (let x = -off; x < W; x += 24) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = 0; y < H; y += 24) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  drawGrid();
+
+  particles.forEach(p => {
+    ctx.globalAlpha = p.life / 18 * 0.5;
+    ctx.fillStyle = '#00f0ff';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  obstacles.forEach(o => {
+    const color = o.milestone ? '#7f5af0' : '#ffb347';
+    ctx.fillStyle = color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = o.milestone ? 22 : 12;
+    ctx.fillRect(o.x, 0, o.w, o.gapY);
+    ctx.fillRect(o.x, o.gapY + o.gapH, o.w, H - (o.gapY + o.gapH));
+    ctx.shadowBlur = 0;
+  });
+
+  ctx.save();
+  ctx.translate(player.x + PLAYER_SIZE / 2, player.y + PLAYER_SIZE / 2);
+  ctx.rotate(vy * 0.04);
+  ctx.fillStyle = '#00f0ff';
+  ctx.shadowColor = '#00f0ff';
+  ctx.shadowBlur = 18;
+  ctx.beginPath();
+  ctx.moveTo(-PLAYER_SIZE / 2, -PLAYER_SIZE / 2);
+  ctx.lineTo(PLAYER_SIZE / 2, 0);
+  ctx.lineTo(-PLAYER_SIZE / 2, PLAYER_SIZE / 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  ctx.shadowBlur = 0;
+}
+
+function loop(now) {
+  if (state !== 'playing') return;
+  if (lastTime === null) lastTime = now;
+  let dt = (now - lastTime) / 1000;
+  lastTime = now;
+  dt = Math.min(dt, 1 / 20);
+
+  update(dt);
+  if (state !== 'playing') return;
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function action() {
+  if (state !== 'playing') return;
+  if (mode === 'flip') {
+    gravityDir *= -1;
+  } else {
+    vy = FLAP_IMPULSE;
+  }
+}
+
+// ---------- Écrans ----------
+function setModeTag() {
+  modeTagEl.textContent = mode === 'flip' ? 'MODE: FLIP' : 'MODE: VOL';
+}
+
+async function showMainMenu() {
+  state = 'menu';
+  setModeTag();
+  await loadBest();
+  overlay.innerHTML = `
+    <h2>F L I P</h2>
+    <p>Choisis ton mode</p>
+    <div id="btnRow">
+      <button id="pickFlip">MODE FLIP</button>
+      <button id="pickFlap">MODE VOL</button>
+    </div>
+    <p style="margin-top:6px;font-size:0.75em;opacity:0.7">
+      ${mode === 'flip' ? 'ESPACE/clic inverse la gravité' : 'ESPACE/clic te fait remonter, sinon tu tombes'}
+    </p>
+    <button id="startBtn">JOUER</button>
+    <button id="lbBtn" class="secondary">CLASSEMENT</button>
+  `;
+  overlay.style.display = 'flex';
+  document.getElementById('pickFlip').addEventListener('click', () => { mode = 'flip'; showMainMenu(); });
+  document.getElementById('pickFlap').addEventListener('click', () => { mode = 'flap'; showMainMenu(); });
+  document.getElementById('startBtn').addEventListener('click', startGame);
+  document.getElementById('lbBtn').addEventListener('click', showLeaderboard);
+}
+
+async function showLeaderboard() {
+  state = 'leaderboard';
+  const lbFlip = await getLeaderboard('flip');
+  const lbFlap = await getLeaderboard('flap');
+
+  function renderList(list) {
+    if (!list.length) return '<div class="lb-empty">aucun score</div>';
+    return '<table class="lb"><tr><th>#</th><th>score</th></tr>' +
+      list.map((s, i) => `<tr><td>${i + 1}</td><td>${s}</td></tr>`).join('') +
+      '</table>';
+  }
+
+  overlay.innerHTML = `
+    <h2>CLASSEMENT</h2>
+    <div class="lb-cols">
+      <div><div style="color:var(--player);letter-spacing:0.1em;font-size:0.8em;margin-bottom:4px">FLIP</div>${renderList(lbFlip)}</div>
+      <div><div style="color:var(--accent);letter-spacing:0.1em;font-size:0.8em;margin-bottom:4px">VOL</div>${renderList(lbFlap)}</div>
+    </div>
+    <button id="backBtn">RETOUR</button>
+  `;
+  overlay.style.display = 'flex';
+  document.getElementById('backBtn').addEventListener('click', showMainMenu);
+}
+
+function startGame() {
+  reset();
+  state = 'playing';
+  lastTime = null;
+  setModeTag();
+  overlay.style.display = 'none';
+  requestAnimationFrame(loop);
+}
+
+async function gameOver() {
+  state = 'over';
+  const top5 = await submitScore(mode, score);
+  const isNewBest = top5[0] === score && score > 0;
+  if (score > bestScores[mode]) {
+    bestScores[mode] = score;
+    bestEl.textContent = score;
+  }
+  overlay.innerHTML = `
+    <h2>PERDU</h2>
+    <p>Score : ${score}${isNewBest ? ' — nouveau record !' : ''}<br>Meilleur (${mode === 'flip' ? 'flip' : 'vol'}) : ${bestScores[mode]}</p>
+    <div id="btnRow">
+      <button id="retryBtn">REJOUER</button>
+      <button id="menuBtn" class="secondary">MENU</button>
+    </div>
+  `;
+  overlay.style.display = 'flex';
+  document.getElementById('retryBtn').addEventListener('click', startGame);
+  document.getElementById('menuBtn').addEventListener('click', showMainMenu);
+}
+
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); action(); }
+  if (e.code === 'Escape' && state === 'playing') { showMainMenu(); }
+});
+canvas.addEventListener('mousedown', action);
+document.getElementById('wrap').addEventListener('touchstart', e => { e.preventDefault(); action(); });
+
+showMainMenu();
+</script>
+</body>
+</html>
