@@ -10,9 +10,13 @@
     --bg-bottom: #0d0518;
     --player: #00f0ff;
     --player-glow: #00f0ffaa;
+    --player2: #ff2d95;
+    --player2-glow: #ff2d95aa;
     --obstacle: #ffb347;
     --obstacle-glow: #ffb347aa;
     --milestone: #7f5af0;
+    --shield-color: #4ade80;
+    --slow-color: #facc15;
     --text: #f4f1ff;
     --accent: #7f5af0;
   }
@@ -70,7 +74,7 @@
     position: absolute;
     top: 8px;
     left: 12px;
-    font-size: 0.95em;
+    font-size: clamp(0.7em, 3vw, 0.95em);
     color: var(--text);
     text-shadow: 0 0 8px #000;
     letter-spacing: 0.05em;
@@ -78,11 +82,28 @@
   #modeTag {
     position: absolute;
     top: 8px;
-    right: 12px;
-    font-size: 0.8em;
+    right: 40px;
+    font-size: clamp(0.6em, 2.6vw, 0.8em);
     color: var(--accent);
     text-shadow: 0 0 8px #000;
     letter-spacing: 0.1em;
+  }
+  #muteBtn {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 1px solid var(--accent);
+    background: #00000055;
+    color: var(--text);
+    font-size: 0.8em;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 5;
   }
   #overlay {
     position: absolute;
@@ -94,8 +115,9 @@
     background: #0d0518cc;
     backdrop-filter: blur(2px);
     text-align: center;
-    gap: 10px;
-    padding: 16px;
+    gap: 8px;
+    padding: 14px;
+    overflow-y: auto;
   }
   #overlay h2 {
     color: var(--obstacle);
@@ -122,15 +144,9 @@
     color: var(--bg-bottom);
     box-shadow: 0 0 20px var(--player-glow);
   }
-  button.secondary {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-  button.secondary:hover {
-    background: var(--accent);
-    color: var(--bg-bottom);
-    box-shadow: 0 0 20px #7f5af0aa;
-  }
+  button.secondary { border-color: var(--accent); color: var(--accent); }
+  button.secondary:hover { background: var(--accent); color: var(--bg-bottom); box-shadow: 0 0 20px #7f5af0aa; }
+  button.active { background: var(--player); color: var(--bg-bottom); box-shadow: 0 0 14px var(--player-glow); }
   #btnRow { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
   #footer {
     margin-top: 12px;
@@ -139,26 +155,32 @@
     letter-spacing: 0.08em;
     text-align: center;
   }
-  #hud { font-size: clamp(0.7em, 3vw, 0.95em); }
-  #modeTag { font-size: clamp(0.6em, 2.6vw, 0.8em); }
-  table.lb {
-    border-collapse: collapse;
-    margin-top: 4px;
-    font-size: 0.85em;
-  }
-  table.lb th, table.lb td {
-    padding: 3px 14px;
-    text-align: left;
-  }
-  table.lb th {
-    color: var(--accent);
-    letter-spacing: 0.1em;
-    font-size: 0.8em;
-    border-bottom: 1px solid #7f5af066;
-  }
+  table.lb { border-collapse: collapse; margin-top: 4px; font-size: 0.82em; }
+  table.lb th, table.lb td { padding: 3px 10px; text-align: left; }
+  table.lb th { color: var(--accent); letter-spacing: 0.1em; font-size: 0.8em; border-bottom: 1px solid #7f5af066; }
   table.lb td { color: var(--text); }
-  .lb-cols { display: flex; gap: 24px; }
+  .lb-cols { display: flex; gap: 20px; }
   .lb-empty { opacity: 0.5; font-size: 0.85em; padding: 6px 0; }
+  .toggle-row { display: flex; align-items: center; gap: 8px; font-size: 0.78em; }
+  input[type="text"] {
+    font-family: inherit;
+    background: #00000055;
+    border: 1px solid var(--accent);
+    color: var(--text);
+    padding: 6px 10px;
+    border-radius: 4px;
+    font-size: 0.85em;
+    text-align: center;
+    width: 160px;
+  }
+  .opts-box {
+    border: 1px solid #7f5af044;
+    border-radius: 6px;
+    padding: 8px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
 </style>
 </head>
 <body>
@@ -168,9 +190,10 @@
     <canvas id="game" width="480" height="360"></canvas>
     <div id="hud">SCORE <span id="score">0</span> &nbsp;|&nbsp; MEILLEUR <span id="best">0</span></div>
     <div id="modeTag"></div>
+    <button id="muteBtn">🔊</button>
     <div id="overlay"></div>
   </div>
-  <div id="footer">ESPACE / CLIC = action &nbsp;&nbsp;•&nbsp;&nbsp; ÉCHAP = menu</div>
+  <div id="footer">P1: ESPACE/clic &nbsp;•&nbsp; P2 (mode 2 joueurs): ENTRÉE &nbsp;•&nbsp; ÉCHAP = menu</div>
 
 <script>
 const canvas = document.getElementById('game');
@@ -181,31 +204,37 @@ const scoreEl = document.getElementById('score');
 const bestEl = document.getElementById('best');
 const overlay = document.getElementById('overlay');
 const modeTagEl = document.getElementById('modeTag');
+const muteBtn = document.getElementById('muteBtn');
 
 const PLAYER_SIZE = 18;
 const GRAVITY = 0.4;
 const FLAP_IMPULSE = -6.2;
+const TARGET_FPS = 60;
 
 let state = 'menu'; // menu, leaderboard, playing, over
 let mode = 'flip'; // 'flip' ou 'flap'
-let player, gravityDir, vy, obstacles, score, speed, spawnTimer, frame, particles, particleTimer;
+let twoPlayer = false;
+let powerups = { shield: false, slow: false };
+let pseudo = '';
+
+let players, obstacles, score, speed, spawnTimer, frame, particles, particleTimer, items;
 let lastTime = null;
 
 // ---------- Stockage (avec repli mémoire si window.storage indisponible) ----------
 const memoryFallback = {};
-async function storeGet(key) {
+async function storeGet(key, shared) {
   try {
     if (window.storage) {
-      const r = await window.storage.get(key, false);
+      const r = await window.storage.get(key, !!shared);
       return r ? JSON.parse(r.value) : null;
     }
   } catch (e) { /* clé absente ou storage indisponible */ }
   return memoryFallback[key] ?? null;
 }
-async function storeSet(key, value) {
+async function storeSet(key, value, shared) {
   try {
     if (window.storage) {
-      await window.storage.set(key, JSON.stringify(value), false);
+      await window.storage.set(key, JSON.stringify(value), !!shared);
       return;
     }
   } catch (e) { /* on retombe sur la mémoire */ }
@@ -215,33 +244,121 @@ async function storeSet(key, value) {
 let bestScores = { flip: 0, flap: 0 };
 
 async function loadBest() {
-  const lb = await storeGet('flip-leaderboard-flip');
-  const lf = await storeGet('flip-leaderboard-flap');
+  const lb = await storeGet('flip-leaderboard-flip', false);
+  const lf = await storeGet('flip-leaderboard-flap', false);
   bestScores.flip = (lb && lb[0]) || 0;
   bestScores.flap = (lf && lf[0]) || 0;
   bestEl.textContent = bestScores[mode];
 }
 
-async function getLeaderboard(m) {
-  const lb = await storeGet('flip-leaderboard-' + m);
-  return lb || [];
+async function getLocalLeaderboard(m) {
+  return (await storeGet('flip-leaderboard-' + m, false)) || [];
 }
-
-async function submitScore(m, s) {
-  const lb = await getLeaderboard(m);
+async function submitLocalScore(m, s) {
+  const lb = await getLocalLeaderboard(m);
   lb.push(s);
   lb.sort((a, b) => b - a);
   const top5 = lb.slice(0, 5);
-  await storeSet('flip-leaderboard-' + m, top5);
+  await storeSet('flip-leaderboard-' + m, top5, false);
   return top5;
 }
 
+// classement partagé (visible par tous) : tableau de {name, score}
+async function getSharedLeaderboard(m) {
+  return (await storeGet('flip-shared-leaderboard-' + m, true)) || [];
+}
+async function submitSharedScore(m, name, s) {
+  const lb = await getSharedLeaderboard(m);
+  lb.push({ name: name || 'ANONYME', score: s });
+  lb.sort((a, b) => b.score - a.score);
+  const top10 = lb.slice(0, 10);
+  await storeSet('flip-shared-leaderboard-' + m, top10, true);
+  return top10;
+}
+
+// ---------- Son (synthwave généré, sans fichier externe) ----------
+let audioCtx = null;
+let muted = false;
+let musicNodes = null;
+let musicTimer = null;
+
+function ensureAudio() {
+  if (!audioCtx) {
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+    catch (e) { audioCtx = null; }
+  }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+function playBlip(freq, dur, type, vol) {
+  if (muted || !audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type || 'square';
+  osc.frequency.value = freq;
+  gain.gain.value = vol ?? 0.06;
+  osc.connect(gain).connect(audioCtx.destination);
+  gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+  osc.start();
+  osc.stop(audioCtx.currentTime + dur);
+}
+function sfxFlip() { playBlip(420, 0.08, 'square', 0.05); }
+function sfxScore() { playBlip(880, 0.12, 'triangle', 0.05); }
+function sfxDeath() { playBlip(120, 0.4, 'sawtooth', 0.07); }
+function sfxPowerup() { playBlip(660, 0.18, 'sine', 0.06); }
+
+const bassline = [55, 55, 73.4, 65.4]; // A1, A1, D2, C2 (boucle synthwave simple)
+let bassStep = 0;
+
+function startMusic() {
+  if (!audioCtx || musicTimer) return;
+  musicTimer = setInterval(() => {
+    if (muted) return;
+    const freq = bassline[bassStep % bassline.length];
+    bassStep++;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.value = freq;
+    gain.gain.value = 0.035;
+    osc.connect(gain).connect(audioCtx.destination);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.5);
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.5);
+    // petite note arpège au-dessus, une fois sur deux
+    if (bassStep % 2 === 0) {
+      const o2 = audioCtx.createOscillator();
+      const g2 = audioCtx.createGain();
+      o2.type = 'triangle';
+      o2.frequency.value = freq * 4;
+      g2.gain.value = 0.02;
+      o2.connect(g2).connect(audioCtx.destination);
+      g2.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.3);
+      o2.start();
+      o2.stop(audioCtx.currentTime + 0.3);
+    }
+  }, 480);
+}
+function stopMusic() {
+  if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
+}
+
+muteBtn.addEventListener('click', () => {
+  muted = !muted;
+  muteBtn.textContent = muted ? '🔇' : '🔊';
+});
+
 // ---------- Logique de jeu ----------
+function makePlayer(x, color) {
+  return { x, y: H / 2 - PLAYER_SIZE / 2, vy: 0, gravityDir: 1, alive: true, color, shield: false, shieldFlash: 0 };
+}
+
 function reset() {
-  player = { x: 70, y: H / 2 - PLAYER_SIZE / 2 };
-  gravityDir = 1; // utilisé uniquement en mode flip
-  vy = 0;
+  const p1 = makePlayer(70, '#00f0ff');
+  players = twoPlayer ? [p1, makePlayer(70, '#ff2d95')] : [p1];
+  if (twoPlayer) { players[0].y = H / 2 - 50; players[1].y = H / 2 + 30; }
   obstacles = [];
+  items = [];
   particles = [];
   particleTimer = 0;
   score = 0;
@@ -249,6 +366,7 @@ function reset() {
   spawnTimer = 0;
   frame = 0;
   scoreEl.textContent = 0;
+  bassStep = 0;
 }
 
 function spawnObstacle() {
@@ -257,27 +375,42 @@ function spawnObstacle() {
   const gapH = (150 - Math.min(effScore * 1.5, 70)) / diffMult;
   const gapY = 30 + Math.random() * (H - gapH - 60) + 30;
   const w = 26;
-  const isMilestone = score === 14; // celle qui, une fois franchie, donnera le score 15
+  const isMilestone = score === 14;
   obstacles.push({ x: W + w, w, gapY, gapH, passed: false, milestone: isMilestone });
+
+  // power-up occasionnel dans l'ouverture, si activé
+  const wantsPowerup = (powerups.shield || powerups.slow) && Math.random() < 0.35;
+  if (wantsPowerup) {
+    const types = [];
+    if (powerups.shield) types.push('shield');
+    if (powerups.slow) types.push('slow');
+    const type = types[Math.floor(Math.random() * types.length)];
+    items.push({ x: W + w + 40, y: gapY + gapH / 2, type, taken: false, r: 9 });
+  }
 }
 
-const TARGET_FPS = 60;
+let slowTimer = 0;
 
 function update(dt) {
-  const f = dt * TARGET_FPS;
+  let f = dt * TARGET_FPS;
+  if (slowTimer > 0) { slowTimer -= dt; f *= 0.45; }
   frame += f;
 
-  if (mode === 'flip') {
-    vy += GRAVITY * gravityDir * f;
-  } else {
-    vy += GRAVITY * f; // toujours vers le bas, le clic donne une impulsion vers le haut
-  }
-  player.y += vy * f;
+  for (const p of players) {
+    if (!p.alive) continue;
+    if (mode === 'flip') {
+      p.vy += GRAVITY * p.gravityDir * f;
+    } else {
+      p.vy += GRAVITY * f;
+    }
+    p.y += p.vy * f;
 
-  if (player.y < 4) { player.y = 4; vy = 0; }
-  if (player.y > H - PLAYER_SIZE - 4) {
-    if (mode === 'flap') { gameOver(); return; }
-    player.y = H - PLAYER_SIZE - 4; vy = 0;
+    if (p.y < 4) { p.y = 4; p.vy = 0; }
+    if (p.y > H - PLAYER_SIZE - 4) {
+      if (mode === 'flap') { killPlayer(p); continue; }
+      p.y = H - PLAYER_SIZE - 4; p.vy = 0;
+    }
+    if (p.shieldFlash > 0) p.shieldFlash -= f;
   }
 
   const effScore = Math.min(score, 15);
@@ -291,46 +424,76 @@ function update(dt) {
 
   for (const o of obstacles) {
     o.x -= speed * f;
-    if (!o.passed && o.x + o.w < player.x) {
+    if (!o.passed && players.some(p => p.alive) && o.x + o.w < players[0].x) {
       o.passed = true;
       score++;
       scoreEl.textContent = score;
+      sfxScore();
     }
   }
   obstacles = obstacles.filter(o => o.x + o.w > -10);
 
-  const px1 = player.x, px2 = player.x + PLAYER_SIZE;
-  const py1 = player.y, py2 = player.y + PLAYER_SIZE;
-  for (const o of obstacles) {
-    const ox1 = o.x, ox2 = o.x + o.w;
-    if (px2 > ox1 && px1 < ox2) {
-      const gapTop = o.gapY, gapBottom = o.gapY + o.gapH;
-      if (py1 < gapTop || py2 > gapBottom) {
-        gameOver();
-        return;
+  for (const it of items) it.x -= speed * f;
+  items = items.filter(it => it.x > -20 && !it.taken);
+
+  // collisions joueurs / obstacles + items
+  for (const p of players) {
+    if (!p.alive) continue;
+    const px1 = p.x, px2 = p.x + PLAYER_SIZE;
+    const py1 = p.y, py2 = p.y + PLAYER_SIZE;
+
+    for (const o of obstacles) {
+      const ox1 = o.x, ox2 = o.x + o.w;
+      if (px2 > ox1 && px1 < ox2) {
+        const gapTop = o.gapY, gapBottom = o.gapY + o.gapH;
+        if (py1 < gapTop || py2 > gapBottom) {
+          if (p.shield) {
+            p.shield = false;
+            p.shieldFlash = 20;
+            sfxPowerup();
+          } else {
+            killPlayer(p);
+          }
+        }
+      }
+    }
+    for (const it of items) {
+      if (it.taken) continue;
+      const dx = (p.x + PLAYER_SIZE/2) - it.x;
+      const dy = (p.y + PLAYER_SIZE/2) - it.y;
+      if (Math.sqrt(dx*dx + dy*dy) < it.r + PLAYER_SIZE/2) {
+        it.taken = true;
+        sfxPowerup();
+        if (it.type === 'shield') p.shield = true;
+        if (it.type === 'slow') slowTimer = 4;
       }
     }
   }
 
+  if (players.every(p => !p.alive)) { gameOver(); return; }
+
   particleTimer += f;
   if (particleTimer >= 2) {
     particleTimer = 0;
-    particles.push({ x: player.x + PLAYER_SIZE / 2, y: player.y + PLAYER_SIZE / 2, life: 18 });
+    for (const p of players) {
+      if (p.alive) particles.push({ x: p.x + PLAYER_SIZE / 2, y: p.y + PLAYER_SIZE / 2, life: 18, color: p.color });
+    }
   }
-  particles.forEach(p => p.life -= f);
-  particles = particles.filter(p => p.life > 0);
+  particles.forEach(pt => pt.life -= f);
+  particles = particles.filter(pt => pt.life > 0);
+}
+
+function killPlayer(p) {
+  p.alive = false;
+  sfxDeath();
 }
 
 function drawGrid() {
   ctx.strokeStyle = 'rgba(255,45,149,0.08)';
   ctx.lineWidth = 1;
   const off = (frame * speed) % 24;
-  for (let x = -off; x < W; x += 24) {
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
-  }
-  for (let y = 0; y < H; y += 24) {
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
-  }
+  for (let x = -off; x < W; x += 24) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 24) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
 }
 
 function draw() {
@@ -339,7 +502,7 @@ function draw() {
 
   particles.forEach(p => {
     ctx.globalAlpha = p.life / 18 * 0.5;
-    ctx.fillStyle = '#00f0ff';
+    ctx.fillStyle = p.color;
     ctx.beginPath();
     ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
     ctx.fill();
@@ -356,20 +519,54 @@ function draw() {
     ctx.shadowBlur = 0;
   });
 
-  ctx.save();
-  ctx.translate(player.x + PLAYER_SIZE / 2, player.y + PLAYER_SIZE / 2);
-  ctx.rotate(vy * 0.04);
-  ctx.fillStyle = '#00f0ff';
-  ctx.shadowColor = '#00f0ff';
-  ctx.shadowBlur = 18;
-  ctx.beginPath();
-  ctx.moveTo(-PLAYER_SIZE / 2, -PLAYER_SIZE / 2);
-  ctx.lineTo(PLAYER_SIZE / 2, 0);
-  ctx.lineTo(-PLAYER_SIZE / 2, PLAYER_SIZE / 2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-  ctx.shadowBlur = 0;
+  items.forEach(it => {
+    if (it.taken) return;
+    ctx.fillStyle = it.type === 'shield' ? '#4ade80' : '#facc15';
+    ctx.shadowColor = ctx.fillStyle;
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.arc(it.x, it.y, it.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#0d0518';
+    ctx.font = '10px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(it.type === 'shield' ? 'S' : 'L', it.x, it.y + 1);
+  });
+
+  for (const p of players) {
+    if (!p.alive) continue;
+    ctx.save();
+    ctx.translate(p.x + PLAYER_SIZE / 2, p.y + PLAYER_SIZE / 2);
+    ctx.rotate(p.vy * 0.04);
+    ctx.fillStyle = p.color;
+    ctx.shadowColor = p.color;
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.moveTo(-PLAYER_SIZE / 2, -PLAYER_SIZE / 2);
+    ctx.lineTo(PLAYER_SIZE / 2, 0);
+    ctx.lineTo(-PLAYER_SIZE / 2, PLAYER_SIZE / 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.shadowBlur = 0;
+    if (p.shield) {
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 2;
+      ctx.shadowColor = '#4ade80';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(p.x + PLAYER_SIZE/2, p.y + PLAYER_SIZE/2, PLAYER_SIZE * 0.85, 0, Math.PI*2);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+  }
+
+  if (slowTimer > 0) {
+    ctx.fillStyle = 'rgba(250,204,21,0.06)';
+    ctx.fillRect(0, 0, W, H);
+  }
 }
 
 function loop(now) {
@@ -378,26 +575,27 @@ function loop(now) {
   let dt = (now - lastTime) / 1000;
   lastTime = now;
   dt = Math.min(dt, 1 / 20);
-
   update(dt);
   if (state !== 'playing') return;
   draw();
   requestAnimationFrame(loop);
 }
 
-function action() {
+function action(playerIndex) {
   if (state !== 'playing') return;
-  if (mode === 'flip') {
-    gravityDir *= -1;
-  } else {
-    vy = FLAP_IMPULSE;
-  }
+  const p = players[playerIndex];
+  if (!p || !p.alive) return;
+  if (mode === 'flip') p.gravityDir *= -1;
+  else p.vy = FLAP_IMPULSE;
+  sfxFlip();
 }
 
 // ---------- Écrans ----------
 function setModeTag() {
-  modeTagEl.textContent = mode === 'flip' ? 'MODE: FLIP' : 'MODE: VOL';
+  modeTagEl.textContent = (mode === 'flip' ? 'FLIP' : 'VOL') + (twoPlayer ? ' · 2J' : '');
 }
+
+function toggleBtnClass(btn, on) { btn.classList.toggle('active', on); }
 
 async function showMainMenu() {
   state = 'menu';
@@ -405,41 +603,58 @@ async function showMainMenu() {
   await loadBest();
   overlay.innerHTML = `
     <h2>F L I P</h2>
-    <p>Choisis ton mode</p>
+    <input id="pseudoInput" type="text" placeholder="ton pseudo (classement partagé)" value="${pseudo}" maxlength="14">
     <div id="btnRow">
       <button id="pickFlip">MODE FLIP</button>
       <button id="pickFlap">MODE VOL</button>
+      <button id="pick2p" class="secondary">2 JOUEURS</button>
     </div>
-    <p style="margin-top:6px;font-size:0.75em;opacity:0.7">
-      ${mode === 'flip' ? 'ESPACE/clic inverse la gravité' : 'ESPACE/clic te fait remonter, sinon tu tombes'}
-    </p>
+    <div class="opts-box">
+      <div class="toggle-row"><input type="checkbox" id="optShield"> <label for="optShield">Power-up Bouclier</label></div>
+      <div class="toggle-row"><input type="checkbox" id="optSlow"> <label for="optSlow">Power-up Ralenti</label></div>
+    </div>
     <button id="startBtn">JOUER</button>
     <button id="lbBtn" class="secondary">CLASSEMENT</button>
   `;
   overlay.style.display = 'flex';
+
   document.getElementById('pickFlip').addEventListener('click', () => { mode = 'flip'; showMainMenu(); });
   document.getElementById('pickFlap').addEventListener('click', () => { mode = 'flap'; showMainMenu(); });
-  document.getElementById('startBtn').addEventListener('click', startGame);
+  document.getElementById('pick2p').addEventListener('click', () => { twoPlayer = !twoPlayer; showMainMenu(); });
+  toggleBtnClass(document.getElementById('pickFlip'), mode === 'flip');
+  toggleBtnClass(document.getElementById('pickFlap'), mode === 'flap');
+  toggleBtnClass(document.getElementById('pick2p'), twoPlayer);
+
+  const shieldCb = document.getElementById('optShield');
+  const slowCb = document.getElementById('optSlow');
+  shieldCb.checked = powerups.shield;
+  slowCb.checked = powerups.slow;
+  shieldCb.addEventListener('change', () => powerups.shield = shieldCb.checked);
+  slowCb.addEventListener('change', () => powerups.slow = slowCb.checked);
+
+  document.getElementById('pseudoInput').addEventListener('input', e => pseudo = e.target.value.slice(0, 14));
+  document.getElementById('startBtn').addEventListener('click', () => { ensureAudio(); startGame(); });
   document.getElementById('lbBtn').addEventListener('click', showLeaderboard);
 }
 
 async function showLeaderboard() {
   state = 'leaderboard';
-  const lbFlip = await getLeaderboard('flip');
-  const lbFlap = await getLeaderboard('flap');
+  const sFlip = await getSharedLeaderboard('flip');
+  const sFlap = await getSharedLeaderboard('flap');
 
-  function renderList(list) {
+  function renderShared(list) {
     if (!list.length) return '<div class="lb-empty">aucun score</div>';
-    return '<table class="lb"><tr><th>#</th><th>score</th></tr>' +
-      list.map((s, i) => `<tr><td>${i + 1}</td><td>${s}</td></tr>`).join('') +
+    return '<table class="lb"><tr><th>#</th><th>pseudo</th><th>score</th></tr>' +
+      list.map((e, i) => `<tr><td>${i + 1}</td><td>${e.name}</td><td>${e.score}</td></tr>`).join('') +
       '</table>';
   }
 
   overlay.innerHTML = `
-    <h2>CLASSEMENT</h2>
+    <h2>CLASSEMENT PARTAGÉ</h2>
+    <p style="font-size:0.7em;opacity:0.6">visible par tous les joueurs</p>
     <div class="lb-cols">
-      <div><div style="color:var(--player);letter-spacing:0.1em;font-size:0.8em;margin-bottom:4px">FLIP</div>${renderList(lbFlip)}</div>
-      <div><div style="color:var(--accent);letter-spacing:0.1em;font-size:0.8em;margin-bottom:4px">VOL</div>${renderList(lbFlap)}</div>
+      <div><div style="color:var(--player);letter-spacing:0.1em;font-size:0.8em;margin-bottom:4px">FLIP</div>${renderShared(sFlip)}</div>
+      <div><div style="color:var(--accent);letter-spacing:0.1em;font-size:0.8em;margin-bottom:4px">VOL</div>${renderShared(sFlap)}</div>
     </div>
     <button id="backBtn">RETOUR</button>
   `;
@@ -453,38 +668,44 @@ function startGame() {
   lastTime = null;
   setModeTag();
   overlay.style.display = 'none';
+  startMusic();
   requestAnimationFrame(loop);
 }
 
 async function gameOver() {
   state = 'over';
-  const top5 = await submitScore(mode, score);
-  const isNewBest = top5[0] === score && score > 0;
-  if (score > bestScores[mode]) {
-    bestScores[mode] = score;
-    bestEl.textContent = score;
+  stopMusic();
+  const top5 = await submitLocalScore(mode, score);
+  let sharedTop = null;
+  if (pseudo.trim()) {
+    sharedTop = await submitSharedScore(mode, pseudo.trim(), score);
   }
+  const isNewBest = top5[0] === score && score > 0;
+  if (score > bestScores[mode]) { bestScores[mode] = score; bestEl.textContent = score; }
+
   overlay.innerHTML = `
     <h2>PERDU</h2>
     <p>Score : ${score}${isNewBest ? ' — nouveau record !' : ''}<br>Meilleur (${mode === 'flip' ? 'flip' : 'vol'}) : ${bestScores[mode]}</p>
+    ${pseudo.trim() ? '' : '<p style="font-size:0.7em;opacity:0.6">ajoute un pseudo au menu pour apparaître au classement partagé</p>'}
     <div id="btnRow">
       <button id="retryBtn">REJOUER</button>
       <button id="menuBtn" class="secondary">MENU</button>
     </div>
   `;
   overlay.style.display = 'flex';
-  document.getElementById('retryBtn').addEventListener('click', startGame);
+  document.getElementById('retryBtn').addEventListener('click', () => { ensureAudio(); startGame(); });
   document.getElementById('menuBtn').addEventListener('click', showMainMenu);
 }
 
 window.addEventListener('keydown', e => {
-  if (e.code === 'Space') { e.preventDefault(); action(); }
-  if (e.code === 'Escape' && state === 'playing') { showMainMenu(); }
+  if (e.code === 'Space') { e.preventDefault(); action(0); }
+  if (e.code === 'Enter' && twoPlayer) { e.preventDefault(); action(1); }
+  if (e.code === 'Escape' && state === 'playing') { stopMusic(); showMainMenu(); }
 });
-canvas.addEventListener('mousedown', action);
+canvas.addEventListener('mousedown', () => action(0));
 canvas.addEventListener('touchstart', e => {
   if (state === 'playing') e.preventDefault();
-  action();
+  action(0);
 }, { passive: false });
 
 showMainMenu();
