@@ -2,6 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>FLIP</title>
 <style>
   :root {
@@ -16,6 +17,11 @@
     --accent: #7f5af0;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    touch-action: none;
+    -webkit-user-select: none;
+  }
   body {
     background: var(--bg-bottom);
     display: flex;
@@ -27,31 +33,39 @@
     color: var(--text);
     overflow: hidden;
     user-select: none;
+    padding: 10px;
   }
   h1 {
-    font-size: 2.4em;
+    font-size: clamp(1.4em, 6vw, 2.4em);
     letter-spacing: 0.3em;
-    margin-bottom: 8px;
+    margin-bottom: 6px;
     color: var(--player);
     text-shadow: 0 0 10px var(--player-glow), 0 0 30px var(--player-glow);
   }
   #sub {
-    font-size: 0.85em;
+    font-size: clamp(0.65em, 2.6vw, 0.85em);
     color: var(--accent);
-    margin-bottom: 16px;
+    margin-bottom: 12px;
     letter-spacing: 0.1em;
+    text-align: center;
   }
   #wrap {
     position: relative;
-    width: 480px;
-    height: 360px;
+    width: min(480px, 94vw);
+    aspect-ratio: 480 / 360;
     border: 2px solid var(--accent);
     box-shadow: 0 0 25px #7f5af066, inset 0 0 40px #00000088;
     background: linear-gradient(to bottom, var(--bg-top), var(--bg-bottom));
     overflow: hidden;
     border-radius: 6px;
+    touch-action: none;
   }
-  canvas { display: block; }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+  }
   #hud {
     position: absolute;
     top: 8px;
@@ -86,19 +100,19 @@
   #overlay h2 {
     color: var(--obstacle);
     text-shadow: 0 0 12px var(--obstacle-glow);
-    font-size: 1.6em;
+    font-size: clamp(1.1em, 5vw, 1.6em);
     letter-spacing: 0.15em;
   }
-  #overlay p { color: var(--text); font-size: 0.85em; opacity: 0.85; }
+  #overlay p { color: var(--text); font-size: clamp(0.7em, 3vw, 0.85em); opacity: 0.85; }
   button {
     margin-top: 6px;
-    padding: 10px 26px;
+    padding: 9px 18px;
     background: transparent;
     border: 2px solid var(--player);
     color: var(--player);
     font-family: inherit;
-    font-size: 0.9em;
-    letter-spacing: 0.15em;
+    font-size: clamp(0.75em, 3.2vw, 0.9em);
+    letter-spacing: 0.1em;
     border-radius: 4px;
     cursor: pointer;
     transition: all 0.15s;
@@ -119,11 +133,14 @@
   }
   #btnRow { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
   #footer {
-    margin-top: 14px;
-    font-size: 0.75em;
+    margin-top: 12px;
+    font-size: clamp(0.6em, 2.6vw, 0.75em);
     color: #ffffff66;
     letter-spacing: 0.08em;
+    text-align: center;
   }
+  #hud { font-size: clamp(0.7em, 3vw, 0.95em); }
+  #modeTag { font-size: clamp(0.6em, 2.6vw, 0.8em); }
   table.lb {
     border-collapse: collapse;
     margin-top: 4px;
@@ -465,7 +482,10 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Escape' && state === 'playing') { showMainMenu(); }
 });
 canvas.addEventListener('mousedown', action);
-document.getElementById('wrap').addEventListener('touchstart', e => { e.preventDefault(); action(); });
+canvas.addEventListener('touchstart', e => {
+  if (state === 'playing') e.preventDefault();
+  action();
+}, { passive: false });
 
 showMainMenu();
 </script>
